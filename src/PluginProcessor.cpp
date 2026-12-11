@@ -235,6 +235,16 @@ void LancetAudioProcessor::changeProgramName (int, const juce::String&)
 //==============================================================================
 void LancetAudioProcessor::pushParametersToEngine()
 {
+    // A preset or session can carry NaN into a parameter, and NaN never leaves
+    // the engine's one-pole smoothers. Keep the last finite value instead.
+    const auto pushIfFinite = [] (const std::atomic<float>* source, auto&& set)
+    {
+        const auto value = source->load (std::memory_order_relaxed);
+
+        if (std::isfinite (value))
+            set (value);
+    };
+
     for (int i = 0; i < LancetEngine::numBands; ++i)
     {
         const auto& params = bandParams[static_cast<size_t> (i)];
@@ -244,13 +254,13 @@ void LancetAudioProcessor::pushParametersToEngine()
         if (params.type != nullptr)
             engine.setBandShelfSelected (i, params.type->load (std::memory_order_relaxed) > 0.5f);
 
-        engine.setBandFrequencyHz (i, params.freq->load (std::memory_order_relaxed));
-        engine.setBandQ (i, params.q->load (std::memory_order_relaxed));
-        engine.setBandGainDb (i, params.gain->load (std::memory_order_relaxed));
-        engine.setBandRangeDb (i, params.range->load (std::memory_order_relaxed));
-        engine.setBandThresholdDb (i, params.threshold->load (std::memory_order_relaxed));
-        engine.setBandAttackMs (i, params.attack->load (std::memory_order_relaxed));
-        engine.setBandReleaseMs (i, params.release->load (std::memory_order_relaxed));
+        pushIfFinite (params.freq, [this, i] (float v) { engine.setBandFrequencyHz (i, v); });
+        pushIfFinite (params.q, [this, i] (float v) { engine.setBandQ (i, v); });
+        pushIfFinite (params.gain, [this, i] (float v) { engine.setBandGainDb (i, v); });
+        pushIfFinite (params.range, [this, i] (float v) { engine.setBandRangeDb (i, v); });
+        pushIfFinite (params.threshold, [this, i] (float v) { engine.setBandThresholdDb (i, v); });
+        pushIfFinite (params.attack, [this, i] (float v) { engine.setBandAttackMs (i, v); });
+        pushIfFinite (params.release, [this, i] (float v) { engine.setBandReleaseMs (i, v); });
         engine.setBandListen (i, params.listen->load (std::memory_order_relaxed) > 0.5f);
         engine.setBandAutoRelease (i, params.autoRelease->load (std::memory_order_relaxed) > 0.5f);
         engine.setBandGainQ (i, params.gainQ->load (std::memory_order_relaxed) > 0.5f);
@@ -262,9 +272,9 @@ void LancetAudioProcessor::pushParametersToEngine()
         engine.setBandDetectorWide (i, params.scMode->load (std::memory_order_relaxed) > 0.5f);
     }
 
-    engine.setInputTrimDb (inTrimDb->load (std::memory_order_relaxed));
-    engine.setOutputTrimDb (outTrimDb->load (std::memory_order_relaxed));
-    engine.setMixPercent (mixPercent->load (std::memory_order_relaxed));
+    pushIfFinite (inTrimDb, [this] (float v) { engine.setInputTrimDb (v); });
+    pushIfFinite (outTrimDb, [this] (float v) { engine.setOutputTrimDb (v); });
+    pushIfFinite (mixPercent, [this] (float v) { engine.setMixPercent (v); });
 }
 
 //==============================================================================
@@ -426,7 +436,14 @@ void LancetAudioProcessor::setStateInformation (const void* data, int sizeInByte
     // trip preserves it).
     loadedStateVersion = xmlState->getIntAttribute (stateVersionAttribute, 1);
 
-    apvts.replaceState (juce::ValueTree::fromXml (*xmlState));
+    auto newState = juce::ValueTree::fromXml (*xmlState);
+
+    // Drop non-finite parameter values, so those parameters load as default.
+    for (auto child : newState)
+        if (child.hasProperty ("value") && ! std::isfinite (static_cast<double> (child.getProperty ("value"))))
+            child.removeProperty ("value", nullptr);
+
+    apvts.replaceState (newState);
 }
 
 //==============================================================================

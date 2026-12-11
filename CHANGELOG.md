@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A NaN parameter value from a damaged session or preset no longer silences the
+  plugin until the next restart of playback** (issue #40, LANCET-02). Non-finite values
+  in session state load as the default, and the engine ignores non-finite parameter
+  values. *Not sound-changing for valid state.*
+
 ### Security
 
 - **JUCE bumped from 8.0.14 to 8.0.18-security.** The four upstream releases since 8.0.14 are
