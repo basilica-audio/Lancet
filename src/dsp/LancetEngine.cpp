@@ -1,4 +1,5 @@
 #include "LancetEngine.h"
+#include "NonFiniteGuard.h"
 
 LancetEngine::LancetEngine() = default;
 
@@ -203,6 +204,18 @@ void LancetEngine::process (juce::dsp::AudioBlock<float>& block,
 
     auto workingBlock = block.getSubBlock (0, numSamples).getSubsetChannelBlock (0, numChannels);
 
+    // Non-finite input is replaced by silence before it reaches the trim,
+    // the dry tap or the detectors. The external sidechain is const here and
+    // is scrubbed per sample in Detector::processSample().
+    for (size_t channel = 0; channel < numChannels; ++channel)
+    {
+        auto* samples = workingBlock.getChannelPointer (channel);
+
+        for (size_t i = 0; i < numSamples; ++i)
+            if (! basilica::isFiniteSample (samples[i]))
+                samples[i] = 0.0f;
+    }
+
     juce::dsp::ProcessContextReplacing<float> inputTrimContext (workingBlock);
     inputTrim.process (inputTrimContext);
 
@@ -268,4 +281,22 @@ void LancetEngine::process (juce::dsp::AudioBlock<float>& block,
 
     juce::dsp::ProcessContextReplacing<float> outputTrimContext (workingBlock);
     outputTrim.process (outputTrimContext);
+
+    // Last line of defence (e.g. huge finite input overflowing a gain
+    // stage): drop the block and all recursive state. reset() does not
+    // allocate.
+    for (size_t channel = 0; channel < numChannels; ++channel)
+    {
+        const auto* samples = workingBlock.getChannelPointer (channel);
+
+        for (size_t i = 0; i < numSamples; ++i)
+        {
+            if (! basilica::isFiniteSample (samples[i]))
+            {
+                reset();
+                workingBlock.clear();
+                return;
+            }
+        }
+    }
 }

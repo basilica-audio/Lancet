@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   plugin until the next restart of playback** (issue #40, LANCET-02). Non-finite values
   in session state load as the default, and the engine ignores non-finite parameter
   values. *Not sound-changing for valid state.*
+- **One NaN or Inf sample no longer disables the dynamics until the next reset**
+  (issue #39). It stayed in the detector's bandpass filters: every band behaved as a
+  static EQ afterwards and Listen output NaN. Non-finite input is now replaced by
+  silence on the main and sidechain buses, and a non-finite output block is dropped
+  together with the filter state. *Not sound-changing for finite input.*
 
 ### Security
 

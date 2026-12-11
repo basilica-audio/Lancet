@@ -3,6 +3,7 @@
 #include "TestHelpers.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <limits>
 #include <vector>
@@ -11,7 +12,7 @@
 #include <random>
 
 // Guarantees #5, #6, #8 (docs/design-brief.md):
-//   5. NaN/Inf input sweep -> finite output, state recovers after reset().
+//   5. NaN/Inf input -> finite output, dynamics keep working without reset().
 //   6. Oversized-block clamp (larger than prepared) -> no crash, correct
 //      audio (Release-safe).
 //   8. reset() clears envelopes and filter state (feed impulse, reset,
@@ -73,59 +74,82 @@ TEST_CASE ("Silence produces silence (and no NaN/Inf)", "[robustness]")
     CHECK (TestHelpers::allSamplesFinite (buffer));
 }
 
-TEST_CASE ("NaN input sweep produces finite output, and state recovers after reset()", "[robustness]")
+namespace
 {
-    LancetAudioProcessor processor;
-    processor.prepareToPlay (48000.0, 512);
-    engageAllBands (processor);
+    enum class Poison { mainInput, sidechain };
 
-    juce::AudioBuffer<float> buffer (2, 512);
-
-    for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
+    // Poisons one block, then - without reset() - runs a loud clean tone and
+    // requires finite output and bands that still move. Band 3 sits on the
+    // tone; with Listen engaged the output is its detector feed.
+    void checkRecoveryWithoutReset (Poison where, float poison, bool listen)
     {
-        auto* data = buffer.getWritePointer (channel);
+        LancetAudioProcessor processor;
 
-        for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
-            data[sample] = (sample % 3 == 0) ? std::numeric_limits<float>::quiet_NaN() : 0.4f;
+        juce::AudioProcessor::BusesLayout layout;
+        layout.inputBuses.add (juce::AudioChannelSet::stereo());
+        layout.inputBuses.add (juce::AudioChannelSet::stereo());
+        layout.outputBuses.add (juce::AudioChannelSet::stereo());
+        REQUIRE (processor.setBusesLayout (layout));
+
+        processor.prepareToPlay (48000.0, 512);
+
+        setParamNormalised (processor, ParamIDs::b3On, 1.0f);
+        setParam (processor, ParamIDs::b3Freq, 1000.0f);
+        setParam (processor, ParamIDs::b3Range, -9.0f);
+        setParam (processor, ParamIDs::b3Threshold, -40.0f);
+        setParamNormalised (processor, "b3_listen", listen ? 1.0f : 0.0f);
+        setParamNormalised (processor, "b3_scSource", where == Poison::sidechain ? 1.0f : 0.0f);
+        // Pushes huge finite input over the float range in the trim stage.
+        setParam (processor, ParamIDs::inTrim, 12.0f);
+
+        juce::AudioBuffer<float> buffer (4, 512);
+        juce::MidiBuffer midi;
+
+        const auto fill = [&buffer] (int block)
+        {
+            TestHelpers::fillWithSine (buffer, 48000.0, 1000.0, 0.5f, static_cast<juce::int64> (block) * 512);
+        };
+
+        const auto mainBusIsFinite = [&buffer]
+        {
+            for (int channel = 0; channel < 2; ++channel)
+                for (int i = 0; i < 512; ++i)
+                    if (! std::isfinite (buffer.getSample (channel, i)))
+                        return false;
+
+            return true;
+        };
+
+        fill (0);
+        const auto first = where == Poison::sidechain ? 2 : 0;
+        buffer.setSample (first, 100, poison);
+        buffer.setSample (first + 1, 100, poison);
+        processor.processBlock (buffer, midi);
+        CHECK (mainBusIsFinite());
+
+        for (int block = 1; block <= 200; ++block)
+        {
+            fill (block);
+            processor.processBlock (buffer, midi);
+            REQUIRE (mainBusIsFinite());
+        }
+
+        CHECK (processor.getBandGainReductionDb (2) < -1.0f);
+        CHECK (buffer.getMagnitude (0, 0, 512) > 0.01f);
     }
-
-    juce::MidiBuffer midi;
-    processor.processBlock (buffer, midi);
-
-    // NaN is allowed to propagate through this one block (a NaN sample
-    // multiplied/filtered stays NaN) - the guarantee is that state
-    // *recovers* after reset(), not that a single NaN sample is scrubbed
-    // mid-block.
-    CHECK_NOTHROW (processor.reset());
-
-    TestHelpers::fillWithSine (buffer, 48000.0, 1000.0, 0.6f);
-    CHECK_NOTHROW (processor.processBlock (buffer, midi));
-    CHECK (TestHelpers::allSamplesFinite (buffer));
 }
 
-TEST_CASE ("Inf input sweep produces finite output after reset(), and does not crash", "[robustness]")
+TEST_CASE ("One non-finite or huge sample does not disable dynamics or Listen, without reset()", "[robustness]")
 {
-    LancetAudioProcessor processor;
-    processor.prepareToPlay (48000.0, 512);
-    engageAllBands (processor);
+    const auto where = GENERATE (Poison::mainInput, Poison::sidechain);
+    const auto poison = GENERATE (std::numeric_limits<float>::quiet_NaN(),
+                                  std::numeric_limits<float>::infinity(),
+                                  -std::numeric_limits<float>::infinity(),
+                                  std::numeric_limits<float>::max());
+    const auto listen = GENERATE (false, true);
 
-    juce::AudioBuffer<float> buffer (2, 512);
-
-    for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
-    {
-        auto* data = buffer.getWritePointer (channel);
-
-        for (int sample = 0; sample < buffer.getNumSamples(); ++sample)
-            data[sample] = (sample % 5 == 0) ? std::numeric_limits<float>::infinity() : -0.3f;
-    }
-
-    juce::MidiBuffer midi;
-    CHECK_NOTHROW (processor.processBlock (buffer, midi));
-    CHECK_NOTHROW (processor.reset());
-
-    TestHelpers::fillWithSine (buffer, 48000.0, 1000.0, 0.6f);
-    CHECK_NOTHROW (processor.processBlock (buffer, midi));
-    CHECK (TestHelpers::allSamplesFinite (buffer));
+    CAPTURE (static_cast<int> (where), poison, listen);
+    checkRecoveryWithoutReset (where, poison, listen);
 }
 
 TEST_CASE ("Denormal-range input produces no NaN/Inf output", "[robustness]")
