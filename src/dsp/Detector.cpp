@@ -1,4 +1,5 @@
 #include "Detector.h"
+#include "NonFiniteGuard.h"
 #include "RealtimeCoefficients.h"
 
 #include <cmath>
@@ -193,7 +194,13 @@ float Detector::processSample (const juce::dsp::AudioBlock<const float>& source,
 
     for (size_t channel = 0; channel < numChannels; ++channel)
     {
-        const auto input = source.getSample (static_cast<int> (channel), static_cast<int> (sampleIndex));
+        // Scrub before the recursive bandpass: a single NaN/Inf from the
+        // external sidechain would otherwise stay in the biquad state for
+        // good. Finite samples pass untouched.
+        auto input = source.getSample (static_cast<int> (channel), static_cast<int> (sampleIndex));
+
+        if (! basilica::isFiniteSample (input))
+            input = 0.0f;
 
         // Split runs the cascaded bandpass so the detector only hears its
         // own band; Wide skips it entirely and follows the full-range
@@ -206,6 +213,14 @@ float Detector::processSample (const juce::dsp::AudioBlock<const float>& source,
         {
             detectorInput = stage1[channel].processSample (input);
             detectorInput = stage2[channel].processSample (detectorInput);
+
+            // Huge but finite input can still overflow the biquads.
+            if (! basilica::isFiniteSample (detectorInput))
+            {
+                stage1[channel].reset();
+                stage2[channel].reset();
+                detectorInput = 0.0f;
+            }
         }
 
         listenBuffer.setSample (static_cast<int> (channel), static_cast<int> (sampleIndex), detectorInput);
