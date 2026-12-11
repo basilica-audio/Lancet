@@ -2,17 +2,16 @@
 
 # Lancet
 
-*Cut where it counts — a surgical dynamic EQ with an analog soul.*
+*A six-band dynamic EQ.*
 
 [![CI](https://github.com/basilica-audio/lancet/actions/workflows/ci.yml/badge.svg)](https://github.com/basilica-audio/lancet/actions/workflows/ci.yml)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
 
-> **Work in progress.** Lancet is pre-1.0 and under active development. Binaries for macOS and Windows are available from the [Releases](../../releases) page (macOS builds are signed with a Developer ID certificate, notarized and stapled); building from source works too. Expect breaking changes until v1.0.0 ships (see [Roadmap](#roadmap)).
+> **Pre-1.0.** Binaries for macOS and Windows are on the [Releases](../../releases) page. macOS builds are signed with a Developer ID certificate, notarized and stapled; Windows builds are not code-signed. Breaking changes are possible until v1.0.0.
 
-<!-- ==BEGIN BODY== (plugin engineer: replace this block with What it is / Features / Signal flow / Roadmap) -->
 ## What it is
 
-Lancet is a six-band dynamic EQ built on JUCE 8, in the spirit of the Waves F6 class, voiced for heavy mixes. Each band is a normal parametric EQ band (bell, or shelf on Band 1/Band 6) whose gain can also move with the program material: a per-band detector, band-filtered from the plugin's pre-EQ input, drives a soft-knee gain computer that cuts or boosts on top of the band's static setting once the signal crosses its threshold. Because every detector taps the same unperturbed pre-chain signal rather than the evolving, serially-processed audio, one band's move never confuses another band's detection, and a band never triggers itself. See [`docs/manual.md`](docs/manual.md) for the full user manual.
+Lancet is a six-band dynamic EQ built on JUCE 8 (AU, VST3, Standalone). Each band is a parametric band (bell, or shelf on Bands 1 and 6) whose gain can also move with the programme material: a per-band detector, band-filtered from the pre-EQ input, drives a soft-knee gain computer that cuts or boosts on top of the static setting once the signal crosses the threshold. All detectors read the same pre-chain signal, so one band's move does not change another band's detection. See the [user manual](docs/manual.md).
 
 ## Features
 
@@ -32,7 +31,9 @@ Lancet is a six-band dynamic EQ built on JUCE 8, in the spirit of the Waves F6 c
 - **Input Trim** and **Output Trim** - global gain stages before Band 1 and after the Mix blend, -12 to +12 dB
 - **Mix** - parallel dry/wet blend of the whole six-band chain, 0-100%
 - **Zero added latency** - every filter (bands and detectors) is a minimum-phase IIR biquad with no lookahead, so no dry-path delay compensation is needed anywhere in the plugin
-- Full state save/recall via `AudioProcessorValueTreeState`
+- Factory presets (11) and user presets with import/export
+- Editor with a gain-reduction needle per band and 75-200 % window scaling. SC Source and SC Mode have no editor control yet; set them through the host's parameter view or automation
+- Session state save and recall
 
 ## Signal flow
 
@@ -50,11 +51,9 @@ See [`docs/architecture.md`](docs/architecture.md) for the full breakdown, inclu
 |---|---|---|
 | M0 | Bootstrap - project skeleton, CI, docs | Done |
 | M1 | DSP completion & test coverage - six-band dynamic EQ engine, soft-knee gain computer, Listen, broad Catch2 suite | Done |
-| M2 | Presets & state recall | Planned |
-| M3 | Custom GUI & accessibility | Planned |
-| M4 | Release engineering - signing, notarization, installers, v1.0.0 | Planned |
-<!-- ==END BODY== -->
-
+| M2 | Presets & state recall | Done |
+| M3 | Custom GUI & accessibility | Editor on `main`, not yet released |
+| M4 | Release engineering, v1.0.0 | Signing and notarization done; installers and v1.0.0 open |
 ## Documentation
 
 - [`docs/manual.md`](docs/manual.md) — the user manual: what every control does, and how to use it
