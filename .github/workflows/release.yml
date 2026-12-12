@@ -160,7 +160,7 @@ jobs:
 
       - name: Validate the shipped artefacts (pluginval and auval, arm64 and x86_64)
         timeout-minutes: 20
-        uses: basilica-audio/.github/validate-macos@816a7c155e99d266f5a9b8cecd002b4328f30ada # v1
+        uses: basilica-audio/.github/validate-macos@c12350d713ea125b7ed842495db919eb2ee5347a # v1.1
         with:
           vst3-path: stage/VST3/Lancet.vst3
           component-path: stage/AU/Lancet.component
