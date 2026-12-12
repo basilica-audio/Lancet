@@ -329,7 +329,7 @@ v0.4.0 kept it that way deliberately, twice over: the saturation stage uses anti
 - All DSP state (per-band filters, Detector filters/envelopes, gain ramps, the pre-chain tap buffer, and each Detector's Listen buffer) is allocated in `prepare()`/`prepareToPlay()` and never reallocated on the audio thread.
 - `reset()` clears all filter/envelope/gain-ramp state without deallocating, propagated from `AudioProcessor::reset()` down through `LancetEngine::reset()` to every `DynamicBand`/`Detector`.
 - Parameter values are read via `apvts.getRawParameterValue()` atomics in `processBlock()`, never via `apvts.getParameter()->getValue()` or a `String`-keyed lookup on the audio thread.
-- `LancetEngine::process()` treats a zero-sample block as a safe no-op, and defensively clamps to the pre-chain buffer capacity established in `prepare()` if a host ever calls `process()` with more samples or channels than it promised via `prepareToPlay()` (`tests/RobustnessTests.cpp` exercises this).
+- `LancetEngine::process()` treats a zero-sample block as a safe no-op and processes a block larger than the one declared to `prepareToPlay()` in chunks of the prepared size. Channels beyond the prepared count are left untouched (`tests/RobustnessTests.cpp`).
 - Filter coefficient updates never allocate (`RealtimeCoefficients.h` - see above); `juce::dsp::IIR::Coefficients<float>::makeXxx()` (which does heap-allocate) is never called from `processBlock()`'s call graph, only from a placeholder object's *construction*, in `prepare()`/at member-initialisation time.
 
 ## Out of scope for M1

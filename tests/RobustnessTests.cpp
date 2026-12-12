@@ -13,8 +13,7 @@
 
 // Guarantees #5, #6, #8 (docs/design-brief.md):
 //   5. NaN/Inf input -> finite output, dynamics keep working without reset().
-//   6. Oversized-block clamp (larger than prepared) -> no crash, correct
-//      audio (Release-safe).
+//   6. Block larger than prepared -> processed in full, in chunks.
 //   8. reset() clears envelopes and filter state (feed impulse, reset,
 //      verify silence).
 namespace
@@ -191,21 +190,34 @@ TEST_CASE ("Zero-sample buffer does not crash processBlock", "[robustness]")
     CHECK (buffer.getNumSamples() == 0);
 }
 
-TEST_CASE ("Block larger than prepareToPlay's declared size is handled defensively (Release-safe clamp)", "[robustness]")
+TEST_CASE ("A block larger than prepared is processed in full, like the same audio in prepared-size blocks", "[robustness]")
 {
-    LancetAudioProcessor processor;
-    processor.prepareToPlay (48000.0, 128);
-    engageAllBands (processor);
+    const auto run = [] (int hostBlockSize)
+    {
+        LancetAudioProcessor processor;
+        engageAllBands (processor);
+        setParam (processor, ParamIDs::outTrim, 12.0f);
+        processor.prepareToPlay (48000.0, 128);
 
-    // Deliberately larger than the 128 declared to prepareToPlay -
-    // exercises LancetEngine::process()'s defensive clamp to the pre-chain
-    // buffer capacity established in prepare().
-    juce::AudioBuffer<float> buffer (2, 4096);
-    TestHelpers::fillWithSine (buffer, 48000.0, 1000.0, 0.7f);
+        juce::AudioBuffer<float> audio (2, 4096);
+        TestHelpers::fillWithSine (audio, 48000.0, 1000.0, 0.2f);
+        juce::MidiBuffer midi;
 
-    juce::MidiBuffer midi;
-    CHECK_NOTHROW (processor.processBlock (buffer, midi));
-    CHECK (TestHelpers::allSamplesFinite (buffer));
+        for (int start = 0; start < audio.getNumSamples(); start += hostBlockSize)
+        {
+            juce::AudioBuffer<float> view (audio.getArrayOfWritePointers(), 2, start, hostBlockSize);
+            processor.processBlock (view, midi);
+        }
+
+        return audio;
+    };
+
+    const auto oversized = run (4096);
+    const auto reference = run (128);
+
+    for (int channel = 0; channel < 2; ++channel)
+        for (int sample = 0; sample < 4096; ++sample)
+            REQUIRE (std::abs (oversized.getSample (channel, sample) - reference.getSample (channel, sample)) < 1.0e-5f);
 }
 
 TEST_CASE ("reset() clears filter/envelope state: an impulse's ringing is silenced by reset()", "[robustness]")

@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   static EQ afterwards and Listen output NaN. Non-finite input is now replaced by
   silence on the main and sidechain buses, and a non-finite output block is dropped
   together with the filter state. *Not sound-changing for finite input.*
+- **Blocks larger than the size declared to `prepareToPlay` are processed in full**
+  (issue #40, LANCET-03). The tail used to be returned unprocessed, without EQ, trims
+  or mix. *Sound-changing only in hosts that send such blocks.*
 
 ### Security
 

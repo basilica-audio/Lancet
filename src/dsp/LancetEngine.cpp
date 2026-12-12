@@ -187,22 +187,37 @@ void LancetEngine::process (juce::dsp::AudioBlock<float>& block) noexcept
 void LancetEngine::process (juce::dsp::AudioBlock<float>& block,
                              const juce::dsp::AudioBlock<const float>& sidechainBlock) noexcept
 {
-    const auto requestedSamples = block.getNumSamples();
+    const auto totalSamples = block.getNumSamples();
+    const auto capacity = static_cast<size_t> (preChainBuffer.getNumSamples());
 
-    if (requestedSamples == 0)
+    if (totalSamples == 0 || capacity == 0)
         return;
 
-    // Defensive: clamp to the pre-chain buffer capacity established in
-    // prepare(), in case a host ever calls process() with more samples (or
-    // channels) than it promised via prepareToPlay() - trimming the
-    // working block rather than writing out of bounds.
-    const auto numSamples = juce::jmin (requestedSamples, static_cast<size_t> (preChainBuffer.getNumSamples()));
+    // A sidechain shorter than the main block is ignored.
+    const auto hasSidechain = sidechainBlock.getNumChannels() > 0 && sidechainBlock.getNumSamples() >= totalSamples;
+
+    // A host may send more samples than it declared in prepare(): process
+    // them in chunks of the prepared size.
+    for (size_t offset = 0; offset < totalSamples; offset += capacity)
+    {
+        const auto length = juce::jmin (capacity, totalSamples - offset);
+        auto chunk = block.getSubBlock (offset, length);
+
+        processChunk (chunk, hasSidechain ? sidechainBlock.getSubBlock (offset, length)
+                                          : juce::dsp::AudioBlock<const float>());
+    }
+}
+
+void LancetEngine::processChunk (juce::dsp::AudioBlock<float>& block,
+                                  const juce::dsp::AudioBlock<const float>& usableSidechain) noexcept
+{
+    const auto numSamples = block.getNumSamples();
     const auto numChannels = juce::jmin (block.getNumChannels(), static_cast<size_t> (preChainBuffer.getNumChannels()));
 
-    if (numSamples == 0 || numChannels == 0)
+    if (numChannels == 0)
         return;
 
-    auto workingBlock = block.getSubBlock (0, numSamples).getSubsetChannelBlock (0, numChannels);
+    auto workingBlock = block.getSubsetChannelBlock (0, numChannels);
 
     // Non-finite input is replaced by silence before it reaches the trim,
     // the dry tap or the detectors. The external sidechain is const here and
@@ -232,18 +247,6 @@ void LancetEngine::process (juce::dsp::AudioBlock<float>& block,
     auto preChainBlock = juce::dsp::AudioBlock<float> (preChainBuffer).getSubBlock (0, numSamples).getSubsetChannelBlock (0, numChannels);
     preChainBlock.copyFrom (workingBlock);
     const juce::dsp::AudioBlock<const float> preChainBlockConst (preChainBlock);
-
-    // External sidechain feed (v0.4.0, SOTA brief F3), trimmed to the same
-    // extent as the working block so a host that hands us a shorter or
-    // narrower sidechain buffer than the main bus can never cause an
-    // out-of-bounds read. An empty block here simply means "no sidechain",
-    // which every band handles by staying on the pre-chain tap.
-    auto usableSidechain = sidechainBlock;
-
-    if (usableSidechain.getNumChannels() > 0 && usableSidechain.getNumSamples() >= numSamples)
-        usableSidechain = usableSidechain.getSubBlock (0, numSamples);
-    else
-        usableSidechain = juce::dsp::AudioBlock<const float>();
 
     // Coefficient/gain updates happen once per <= 32-sample sub-block (see
     // class comment); the gain path itself is now evaluated per sample

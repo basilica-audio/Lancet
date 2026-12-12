@@ -55,8 +55,7 @@ public:
 
     // Processes `block` in place. Real-time safe: no allocation once
     // prepare() has completed. A zero-sample block is a safe no-op; a block
-    // larger than what prepare() was sized for is defensively trimmed to
-    // the prepared capacity rather than causing an out-of-bounds write.
+    // larger than what prepare() was sized for is processed in chunks.
     void process (juce::dsp::AudioBlock<float>& block) noexcept;
 
     // As above, plus the plugin's optional external sidechain bus (v0.4.0,
@@ -124,6 +123,10 @@ public:
 
 private:
     static constexpr double smoothingTimeSeconds = 0.05;
+
+    // One block of at most the prepared size.
+    void processChunk (juce::dsp::AudioBlock<float>& block,
+                        const juce::dsp::AudioBlock<const float>& sidechainBlock) noexcept;
 
     // Coefficient/gain updates happen once per sub-block of at most this
     // many samples, per docs/design-brief.md ("Coefficient update per
