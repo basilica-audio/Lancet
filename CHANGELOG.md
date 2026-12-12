@@ -22,6 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (issue #40, LANCET-03). The tail used to be returned unprocessed, without EQ, trims
   or mix. *Sound-changing only in hosts that send such blocks.*
 
+### Changed (editor)
+
+- **New editor** (#28): pre-rendered plate, sprite controls, a gain-reduction needle per
+  band and stepped window scaling. It adds controls for Auto Release, Gain/Q and
+  Saturation and drops the SC Source and SC Mode selectors, which remain available as
+  host parameters. *Not sound-changing.*
+
 ### Security
 
 - **JUCE bumped from 8.0.14 to 8.0.18-security.** The four upstream releases since 8.0.14 are

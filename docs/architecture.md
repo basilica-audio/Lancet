@@ -43,7 +43,7 @@ Since v0.4.0 a band may instead take its detection from the plugin's optional ex
 | `src/dsp` | All audio-thread DSP: `TptSvf.h` (free-standing trapezoidal state-variable filter - bell/low shelf/high shelf, per-sample gain API), `AdaaTanh.h` (antiderivative-antialiased tanh kernel, one state per channel), `RealtimeCoefficients.h` (shared real-time-safe biquad coefficient update helper, used by the Detector's bandpass), `Detector` (cascaded bandpass + linked peak envelope follower, Split/Wide), `DynamicBand` (one band's filter + per-sample gain computer + saturator), `LancetEngine` (the full six-band signal chain: input trim, pre-chain tap, sidechain routing, six bands, Listen resolution, Mix, output trim). No allocation, locks, or I/O once `prepare()` has run. Independent of `juce::AudioProcessor` so it is directly unit-testable. `TptSvf.h` and `AdaaTanh.h` are deliberately free-standing - the planned spectral-suppression module needs the SVF as its filter-bank primitive and should not have to drag the dynamics engine along. |
 | `src/params` | Parameter layout and `AudioProcessorValueTreeState` definitions - parameter IDs (frozen, see `ParameterIds.h`), ranges, defaults. |
 | `src/PluginProcessor.*` | Host plumbing: APVTS construction, `prepareToPlay`/`processBlock`/`reset`, latency reporting, state save/load. Reads APVTS values and pushes them into `LancetEngine` every block; does not implement any DSP itself. |
-| `src/PluginEditor.*` | A simple, functional v0.1 GUI: a top strip of Input Trim/Output Trim/Mix knobs above six per-band columns (Band 1 - Band 6), each with an On/Listen toggle row, a Type combo (Band 1/Band 6 only), SC Source and SC Mode combos (v0.4.0), and Freq/Q/Gain/Range/Threshold/Attack/Release knobs bound via `SliderAttachment`/`ButtonAttachment`/`ComboBoxAttachment`. Note that `ComboBoxAttachment` binds a selection to a parameter index but does *not* populate the box - every combo has its items added explicitly first. A custom vector-drawn GUI (readable control state, per-band gain-reduction needles) is a later milestone (M3). |
+| `src/PluginEditor.*`, `src/gui` | Composited-plate editor: a pre-rendered plate with sprite knobs and toggles placed from `resources/gui/layout-manifest.json`, a gain-reduction needle per band, a preset bar and stepped window scaling. No control for `bN_scSource`/`bN_scMode` yet. |
 
 Dependency direction is one-way: `PluginEditor` -> `params` (via attachments) and `PluginProcessor` -> `params` + `dsp`. `src/dsp` has no upward dependency on the processor or UI, which is what keeps `LancetEngine` testable in isolation.
 
@@ -289,7 +289,7 @@ Honesty: base-rate ADAA1 was chosen because this saturator is gentle (drive ≤ 
 
 ### v0.4.0: telemetry
 
-`LancetEngine::getLastAppliedDynamicGainDb(band)` and `getLastAppliedFilterQ(band)` expose what a band actually did on its most recent block, as relaxed atomics written once per sub-block. Both exist for the planned M3 per-band gain-reduction needle; no meter consumes them yet. `tests/EngineTests.cpp` checks the first against the gain reduction actually measurable in the output rather than merely for plausibility - a needle that reads something other than what the audio is doing is worse than no needle.
+`LancetEngine::getLastAppliedDynamicGainDb(band)` and `getLastAppliedFilterQ(band)` expose what a band actually did on its most recent block, as relaxed atomics written once per sub-block. The first drives the editor's per-band gain-reduction needles. `tests/EngineTests.cpp` checks the first against the gain reduction actually measurable in the output rather than merely for plausibility - a needle that reads something other than what the audio is doing is worse than no needle.
 
 ### v0.4.0: state schema versioning
 
@@ -334,6 +334,6 @@ v0.4.0 kept it that way deliberately, twice over: the saturation stage uses anti
 
 ## Out of scope for M1
 
-Per `docs/design-brief.md`: spectrum analyzer display, external sidechain, M/S per band, lookahead, oversampling, and the photoreal GUI (M3 - v0.1 ships the standard slider/toggle/combo editor described above).
+Per `docs/design-brief.md`: spectrum analyzer display, M/S per band, lookahead and oversampling.
 
 **External sidechain landed in v0.4.0** (see above). Still out of scope, and now tracked for a later release: per-band M/S and L/R placement with stereo unlink, HF de-cramping ("analog-matched" bells) as an opt-in global mode, widening the Range/Q/Release parameter ranges (which needs its own state-migration story, since remapping an existing `NormalisableRange` changes host automation-curve mapping), spectral resonance suppression as an opt-in module reusing `TptSvf` as its filter-bank primitive, lookahead, per-band ratio, linear phase, more than six bands, and the analyzer/EQ-curve UI.
